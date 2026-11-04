@@ -27,6 +27,8 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+from pymongo import UpdateOne
+
 from app.config import get_settings
 from app.db import books_collection, pages_collection
 from app.models import Capitulo, Libro, Metadatos, OcrInfo, Pagina, Procedencia
@@ -200,6 +202,9 @@ def build_page_projection(libro_id: str, pagina: dict, metadatos: dict) -> dict:
         "posiciones": pagina.get("posiciones") or [],
         "advertencia_localizacion": pagina.get("advertencia_localizacion"),
         "genero": metadatos.get("genero"),
+        "tipo_libro": metadatos.get("tipo_libro"),
+        "iglesia_origen": metadatos.get("iglesia_origen"),
+        "temas": metadatos.get("temas") or [],
         "autor_normalizado": metadatos.get("autor_normalizado"),
         "titulo": metadatos.get("titulo"),
         "autor": metadatos.get("autor"),
@@ -973,9 +978,17 @@ def _persist(libro: dict, storage: Storage, originals: Iterable[str] = ()) -> No
     pages = pages_collection()
 
     metadatos = libro.get("metadatos", {})
-    for pagina in libro["paginas"]:
-        projection = build_page_projection(libro_id, pagina, metadatos)
-        pages.update_one({"ref": projection["ref"]}, {"$set": projection}, upsert=True)
+    operaciones = [
+        UpdateOne(
+            {"ref": projection["ref"]},
+            {"$set": projection},
+            upsert=True,
+        )
+        for pagina in libro["paginas"]
+        for projection in [build_page_projection(libro_id, pagina, metadatos)]
+    ]
+    if operaciones:
+        pages.bulk_write(operaciones, ordered=True)
 
     pages.delete_many({"libro_id": libro_id, "numero": {"$nin": numeros}})
 

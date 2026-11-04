@@ -116,10 +116,13 @@ def search_pages(
     query: str,
     genero: str | None = None,
     autor: str | None = None,
+    tipo_libro: str | None = None,
+    iglesia_origen: str | None = None,
+    tema: str | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[int, list[SearchHit]]:
-    """Busca páginas por texto (índice `$text`) con filtros de género/autor.
+    """Busca páginas por texto (índice `$text`) con filtros de metadatos.
 
     La query se pliega igual que el campo indexado `texto_busqueda`, de modo
     que un término sin acentos ("justificacion") haga match. Devuelve
@@ -130,6 +133,12 @@ def search_pages(
     filters: dict = {"$text": {"$search": fold_text(query)}}
     if genero:
         filters["genero"] = genero
+    if tipo_libro:
+        filters["tipo_libro"] = tipo_libro
+    if iglesia_origen:
+        filters["iglesia_origen"] = iglesia_origen
+    if tema:
+        filters["temas"] = tema
     if autor:
         filters["autor_normalizado"] = {
             "$regex": make_diacritic_insensitive_pattern(autor),

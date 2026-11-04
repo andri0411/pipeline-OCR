@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     s3_presign_endpoint_url: str = ""  # solo local (Docker): host que ve el navegador; vacío => S3_ENDPOINT_URL
     max_upload_bytes: int = 104_857_600  # 100 MiB por petición / subida
     max_file_bytes: int = 52_428_800  # 50 MiB por archivo (subidas firmadas)
+    mongo_fail_fast: bool = False  # true => `ping` obligatorio a Mongo al arrancar (aborta si falla)
     worker_enabled: bool = True  # worker de la cola en el mismo proceso
     text_cleanup: bool = True  # quitar cabeceras/pies repetidos y guiones de fin de línea al armar el libro
     scan_preprocess: bool = True  # imágenes: EXIF, grises, contraste, enderezado y recorte antes del OCR

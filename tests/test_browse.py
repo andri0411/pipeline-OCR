@@ -46,23 +46,26 @@ def _seed_book(
     genero: str,
     autor_normalizado: str,
     pages: int,
+    extra_meta: dict | None = None,
+    capitulos: list | None = None,
 ) -> None:
     """Crea e ingesta un libro de texto (sin OCR) en `book_dir`."""
     from app.services.ingest import ingest_book_dir
 
     pages_dir = book_dir / "paginas"
     pages_dir.mkdir(parents=True)
+    meta = {
+        "libro_id": libro_id,
+        "titulo": libro_id,
+        "autor": autor_normalizado,
+        "autor_normalizado": autor_normalizado,
+        "genero": genero,
+        **(extra_meta or {}),
+    }
+    if capitulos:
+        meta["capitulos"] = capitulos
     (book_dir / "metadatos.json").write_text(
-        json.dumps(
-            {
-                "libro_id": libro_id,
-                "titulo": libro_id,
-                "autor": autor_normalizado,
-                "autor_normalizado": autor_normalizado,
-                "genero": genero,
-            },
-            ensure_ascii=False,
-        ),
+        json.dumps(meta, ensure_ascii=False),
         encoding="utf-8",
     )
     for i in range(1, pages + 1):
@@ -143,6 +146,103 @@ def test_books_filters_by_genero_and_autor(tmp_path: Path) -> None:
     by_autor_upper = client.get(f"{API}/books", params={"autor": "GARCIA"}).json()
     ids = {b["libro_id"] for b in by_autor_upper["resultados"]}
     assert "browse-filter-b" in ids
+
+
+def test_books_metadata_filters(tmp_path: Path) -> None:
+    _seed_book(
+        tmp_path / "m1",
+        "browse-meta-a",
+        genero="meta-gen",
+        autor_normalizado="Meta Autor",
+        pages=1,
+        extra_meta={
+            "tipo_libro": "misal",
+            "iglesia_origen": "San Ignacio",
+            "temas": ["liturgia", "eucaristia"],
+            "anio_publicacion": 1650,
+        },
+    )
+    _seed_book(
+        tmp_path / "m2",
+        "browse-meta-b",
+        genero="meta-gen",
+        autor_normalizado="Meta Autor",
+        pages=1,
+        extra_meta={
+            "tipo_libro": "sermones",
+            "iglesia_origen": "La Merced",
+            "temas": ["oratoria"],
+            "anio_publicacion": 1780,
+        },
+    )
+    client = TestClient(app)
+
+    def ids(params: dict) -> set:
+        body = client.get(f"{API}/books", params=params).json()
+        return {b["libro_id"] for b in body["resultados"]}
+
+    assert ids({"tipo_libro": "misal"}) == {"browse-meta-a"}
+    assert ids({"iglesia_origen": "La Merced"}) == {"browse-meta-b"}
+    assert ids({"tema": "liturgia"}) == {"browse-meta-a"}
+    assert ids({"anio_desde": 1700}) == {"browse-meta-b"}
+    assert ids({"anio_desde": 1600, "anio_hasta": 1700}) == {"browse-meta-a"}
+    assert ids({"tipo_libro": "misal", "iglesia_origen": "La Merced"}) == set()
+
+
+def test_books_capitulo_elemmatch(tmp_path: Path) -> None:
+    _seed_book(
+        tmp_path / "c1",
+        "browse-cap-a",
+        genero="cap-gen",
+        autor_normalizado="Cap Autor",
+        pages=3,
+        capitulos=[
+            {"numero": 1, "titulo": "De la creación"},
+            {"numero": 2, "titulo": "Del diluvio"},
+        ],
+    )
+    client = TestClient(app)
+
+    def ids(params: dict) -> set:
+        body = client.get(f"{API}/books", params=params).json()
+        return {b["libro_id"] for b in body["resultados"]}
+
+    assert ids({"capitulo_numero": 2}) == {"browse-cap-a"}
+    assert ids({"capitulo_numero": 3}) == set()
+    assert ids({"capitulo_titulo": "diluvio"}) == {"browse-cap-a"}
+    # `$elemMatch`: ambas condiciones deben cumplirse en el MISMO capítulo.
+    assert ids({"capitulo_numero": 2, "capitulo_titulo": "diluvio"}) == {"browse-cap-a"}
+    assert ids({"capitulo_numero": 1, "capitulo_titulo": "diluvio"}) == set()
+
+
+def test_search_metadata_filters(tmp_path: Path) -> None:
+    _seed_book(
+        tmp_path / "s1",
+        "browse-srch-a",
+        genero="srch-gen",
+        autor_normalizado="Srch Autor",
+        pages=1,
+        extra_meta={"tipo_libro": "srch-tipo-a", "iglesia_origen": "Sr-ch Iglesia A", "temas": ["srch-tema-a"]},
+    )
+    _seed_book(
+        tmp_path / "s2",
+        "browse-srch-b",
+        genero="srch-gen",
+        autor_normalizado="Srch Autor",
+        pages=1,
+        extra_meta={"tipo_libro": "srch-tipo-b", "iglesia_origen": "Sr-ch Iglesia B", "temas": ["srch-tema-b"]},
+    )
+    client = TestClient(app)
+
+    def ids(params: dict) -> set:
+        body = client.get(f"{API}/search", params={"q": "contenido", **params}).json()
+        return {h["libro_id"] for h in body["resultados"]}
+
+    assert ids({}) >= {"browse-srch-a", "browse-srch-b"}
+    assert ids({"tipo_libro": "srch-tipo-a"}) == {"browse-srch-a"}
+    assert ids({"iglesia_origen": "Sr-ch Iglesia B"}) == {"browse-srch-b"}
+    assert ids({"tema": "srch-tema-a"}) == {"browse-srch-a"}
+    assert ids({"tipo_libro": "srch-tipo-a", "tema": "srch-tema-b"}) == set()
 
 
 def test_reingest_prunes_stale_pages(tmp_path: Path) -> None:

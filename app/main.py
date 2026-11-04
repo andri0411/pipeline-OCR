@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
-from app.db import ensure_indexes
+from app.db import ensure_indexes, get_client
 from app.routers import books, citations, editors, ingest, jobs, search, upload
 from app.services.jobs import Worker
 from app.services.storage import LocalStorage, get_storage
@@ -23,13 +23,18 @@ logger = logging.getLogger(__name__)
 async def lifespan(_: FastAPI):
     """Crea los índices y arranca el worker de la cola (si `WORKER_ENABLED`).
 
-    Si Mongo no responde, el arranque sigue (el worker reintenta solo).
+    Si Mongo no responde, el arranque sigue (el worker reintenta solo),
+    salvo que `MONGO_FAIL_FAST=true`: entonces el `ping` es obligatorio y
+    un fallo aborta el arranque.
     """
+    settings = get_settings()
+    if settings.mongo_fail_fast:
+        info = get_client().admin.command("ping")
+        logger.info("MongoDB ping ok=%s (MONGO_FAIL_FAST activo)", info.get("ok"))
     try:
         ensure_indexes()
     except Exception as exc:  # noqa: BLE001 - el boot no debe fallar sin Mongo
         logger.warning("No se pudieron crear los índices al arrancar: %s", exc)
-    settings = get_settings()
     if not settings.api_key and not settings.auth_secret:
         logger.warning("Neither API_KEY nor AUTH_SECRET is set: write endpoints are OPEN (dev mode).")
     worker = Worker() if get_settings().worker_enabled else None

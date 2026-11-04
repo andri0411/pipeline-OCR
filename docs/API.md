@@ -46,12 +46,12 @@ defecto `http://localhost:3000,http://localhost:3010`). Necesario para que la PW
 | `GET` | `/editores` | Admin: lista `[{ email, rol, creado }]`. |
 | `POST` | `/editores` | Admin: alta/cambio `{ email, rol: "editor"|"admin" }` (`201`). |
 | `DELETE` | `/editores/{email}` | Admin: baja (`204`, idempotente). |
-| `PATCH` | `/books/{libro_id}` | Editor: edita `metadatos` (`titulo`, `subtitulo`, `autor`, `autor_normalizado`, `editorial`, `anio_publicacion`, `idioma`, `genero`, `tradicion`, `isbn`, `temas`, `descripcion`); campos desconocidos → 422. Actualiza también `pages`. |
+| `PATCH` | `/books/{libro_id}` | Editor: edita `metadatos` (`titulo`, `subtitulo`, `autor`, `autor_normalizado`, `editorial`, `anio_publicacion`, `idioma`, `genero`, `tipo_libro`, `iglesia_origen`, `tradicion`, `isbn`, `temas`, `descripcion`); campos desconocidos → 422. Actualiza también `pages`. |
 | `DELETE` | `/books/{libro_id}` | Editor: borra libro, páginas, trabajos + checkpoints y media `{libro_id}/` (`204`, idempotente). |
 | `POST` | `/books/{libro_id}/reprocesar` | Editor: reencola el trabajo desde los originales guardados con los metadatos actuales (`202 { trabajo_id, estado }`). Cuerpo opcional `{ ocr_proveedor }` para reprocesar con otro OCR (`422` si no existe); `409` si hay uno activo o el libro no vino de la cola. |
-| `GET` | `/search` | Búsqueda full-text. Params: `q` (oblig.), `genero`, `autor`, `limit` (1–100), `offset`. |
+| `GET` | `/search` | Búsqueda full-text. Params: `q` (oblig.), `genero`, `autor`, `tipo_libro`, `iglesia_origen`, `tema` (match exacto en `temas[]`), `limit` (1–100), `offset`. |
 | `GET` | `/facets` | Facetas: `{ "generos": [{ "valor", "count" }], "autores": [...] }`. |
-| `GET` | `/books` | Lista de metadatos. Params: `genero`, `autor` (contiene, sin diacríticos), `limit`, `offset`. |
+| `GET` | `/books` | Lista de metadatos. Params: `genero`, `autor` (contiene, sin diacríticos), `tipo_libro`, `iglesia_origen`, `tema`, `anio_desde`/`anio_hasta` (rango sobre `metadatos.anio_publicacion`), `capitulo_numero`/`capitulo_titulo` (`$elemMatch` sobre `capitulos[]`: ambas condiciones en el mismo capítulo), `limit`, `offset`. |
 | `GET` | `/books/{libro_id}` | Metadatos + capítulos (sin texto de páginas). |
 | `GET` | `/books/{libro_id}/paginas` | Índice de páginas sin texto. Params: `limit`, `offset`. |
 | `GET` | `/ref/{libro_id}/pagina/{numero}` | Página con texto, bloques, figuras, imagen y navegación. `q` opcional recalcula las coincidencias (máx. 500 caracteres). |

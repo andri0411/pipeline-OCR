@@ -51,14 +51,50 @@ def list_books(
     autor: str | None = Query(
         None, description="Filtra por autor (contiene, insensible a mayúsculas/diacríticos)."
     ),
+    tipo_libro: str | None = Query(None, description="Filtra por tipo de libro (match exacto)."),
+    iglesia_origen: str | None = Query(None, description="Filtra por iglesia de origen (match exacto)."),
+    tema: str | None = Query(None, description="Filtra por tema (match exacto dentro del arreglo `temas`)."),
+    anio_desde: int | None = Query(None, ge=0, le=3000, description="Año de publicación mínimo."),
+    anio_hasta: int | None = Query(None, ge=0, le=3000, description="Año de publicación máximo."),
+    capitulo_numero: int | None = Query(None, ge=1, description="Libros con un capítulo de este número."),
+    capitulo_titulo: str | None = Query(
+        None, description="Contiene en el título del capítulo (insensible a mayúsculas/diacríticos)."
+    ),
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
 ) -> BookListResponse:
-    """Lista los metadatos de los libros (sin texto de páginas)."""
+    """Lista los metadatos de los libros (sin texto de páginas).
+
+    `capitulo_numero`/`capitulo_titulo` se combinan con `$elemMatch` sobre el
+    arreglo `capitulos`: ambas condiciones deben cumplirse en el MISMO capítulo.
+    """
     books = books_collection()
     filters: dict = {}
     if genero:
         filters["metadatos.genero"] = genero
+    if tipo_libro:
+        filters["metadatos.tipo_libro"] = tipo_libro
+    if iglesia_origen:
+        filters["metadatos.iglesia_origen"] = iglesia_origen
+    if tema:
+        filters["metadatos.temas"] = tema
+    if anio_desde is not None or anio_hasta is not None:
+        rango: dict = {}
+        if anio_desde is not None:
+            rango["$gte"] = anio_desde
+        if anio_hasta is not None:
+            rango["$lte"] = anio_hasta
+        filters["metadatos.anio_publicacion"] = rango
+    capitulo_match: dict = {}
+    if capitulo_numero is not None:
+        capitulo_match["numero"] = capitulo_numero
+    if capitulo_titulo:
+        capitulo_match["titulo"] = {
+            "$regex": make_diacritic_insensitive_pattern(capitulo_titulo),
+            "$options": "i",
+        }
+    if capitulo_match:
+        filters["capitulos"] = {"$elemMatch": capitulo_match}
     if autor:
         filters["metadatos.autor_normalizado"] = {
             "$regex": make_diacritic_insensitive_pattern(autor),
@@ -230,6 +266,8 @@ class LibroPatch(BaseModel):
     anio_publicacion: Optional[int] = Field(None, ge=0, le=3000)
     idioma: Optional[str] = Field(None, min_length=2, max_length=10)
     genero: Optional[str] = Field(None, max_length=100)
+    tipo_libro: Optional[str] = Field(None, max_length=100)
+    iglesia_origen: Optional[str] = Field(None, max_length=200)
     tradicion: Optional[str] = Field(None, max_length=100)
     isbn: Optional[str] = Field(None, max_length=20)
     temas: Optional[list[str]] = Field(None, max_length=50)
@@ -237,7 +275,7 @@ class LibroPatch(BaseModel):
 
 
 # Fields denormalized onto every `pages` row (see `ingest.build_page_projection`).
-_PAGE_FIELDS = ("titulo", "autor", "genero", "autor_normalizado")
+_PAGE_FIELDS = ("titulo", "autor", "genero", "autor_normalizado", "tipo_libro", "iglesia_origen", "temas")
 _ACTIVE = ("esperando_subida", "pendiente", "procesando")
 
 

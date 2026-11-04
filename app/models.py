@@ -40,6 +40,8 @@ class Metadatos(BaseModel):
     anio_publicacion: Optional[int] = None
     idioma: str = "es"
     genero: Optional[str] = None
+    tipo_libro: Optional[str] = None
+    iglesia_origen: Optional[str] = None
     tradicion: Optional[str] = None
     isbn: Optional[str] = None
     temas: list[str] = Field(default_factory=list)

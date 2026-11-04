@@ -78,8 +78,20 @@ def ensure_indexes() -> list[str]:
 
     names: list[str] = []
     names.append(books.create_index("libro_id", unique=True, name="uq_books_libro_id"))
+    # Índices secundarios sobre metadatos filtrables en `GET /books`.
+    names.append(books.create_index("metadatos.genero", name="ix_books_genero"))
+    names.append(books.create_index("metadatos.tipo_libro", name="ix_books_tipo_libro"))
+    names.append(books.create_index("metadatos.iglesia_origen", name="ix_books_iglesia_origen"))
+    names.append(books.create_index("metadatos.anio_publicacion", name="ix_books_anio_publicacion"))
+    names.append(books.create_index("metadatos.temas", name="ix_books_temas"))
+    names.append(books.create_index("metadatos.autor_normalizado", name="ix_books_autor_normalizado"))
     names.append(pages.create_index("libro_id", name="ix_pages_libro_id"))
     names.append(pages.create_index("ref", unique=True, name="uq_pages_ref"))
+    # Metadatos denormalizados en `pages` (filtros de `GET /search`).
+    names.append(pages.create_index("genero", name="ix_pages_genero"))
+    names.append(pages.create_index("tipo_libro", name="ix_pages_tipo_libro"))
+    names.append(pages.create_index("iglesia_origen", name="ix_pages_iglesia_origen"))
+    names.append(pages.create_index("temas", name="ix_pages_temas"))
     names.append(
         pages.create_index(
             [("titulo_busqueda", TEXT), ("texto_busqueda", TEXT)],
