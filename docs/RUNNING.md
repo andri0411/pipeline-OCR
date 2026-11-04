@@ -168,6 +168,7 @@ evidencia histórica permanecen intactos. Office original: `docs/source/`.
 | `tests.tools.make_sample_pdf` | Genera `tests/fixtures/generated-pdfs/` solo si faltan. |
 | `tests.tools.smoke_upload` | Upload: escribe DB/media, puede invocar OCR. |
 | `tests.tools.smoke_local` | Ingesta + búsqueda; escribe DB/media. |
+| `tests.tools.check_cloud` | Ping a Mongo + índices; round-trip S3 si hay `S3_*`. Solo escribe una clave `_healthcheck/` que borra al final. |
 | `tests.tools.medir_cobertura_bbox` | Mide sobre `tests/fixtures/real-pdfs/`; ingesta y escribe DB/media. |
 
 Ejecutar desde raíz API: `uv run python -m tests.tools.<nombre>`.

@@ -18,7 +18,15 @@ os.environ.setdefault(
 )
 
 # Tests use the local backend unless a test builds its own S3Storage.
-os.environ["S3_ENDPOINT_URL"] = ""
+# `.env` may point to R2 and an empty env var is ignored (env_ignore_empty),
+# so the local backend is forced on the cached settings instead.
+from app.config import get_settings as _get_settings  # noqa: E402
+from app.services.storage import get_storage as _get_storage  # noqa: E402
+
+_get_settings.cache_clear()
+_get_storage.cache_clear()
+_get_settings().s3_endpoint_url = ""
+_get_settings().s3_bucket = ""
 # Generous limits so the suite is not throttled; tests/test_limits.py lowers them.
 os.environ.setdefault("RATE_LIMIT_SEARCH_PER_MIN", "100000")
 os.environ.setdefault("RATE_LIMIT_WRITE_PER_MIN", "100000")
