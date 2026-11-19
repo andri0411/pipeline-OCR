@@ -74,3 +74,6 @@ Puertos canónicos: API 8000, PWA 3010.
   no mover/borrar media, respaldos ni evidencia al organizar fixtures.
 - Pytest elimina su DB de test. Sin autorización de operaciones destructivas,
   usar un endpoint MongoDB loopback inaccesible y reportar los skips explícitos.
+- Los tests NUNCA leen el `.env` real (`conftest` apunta `env_file` a devnull y
+  conserva solo `MONGODB_URI`): las credenciales de desarrollo no afectan la
+  suite; un test que necesite auth fija env vars + `get_settings.cache_clear()`.

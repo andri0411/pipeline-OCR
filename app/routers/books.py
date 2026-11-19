@@ -107,30 +107,68 @@ def list_books(
     for doc in cursor:
         doc.pop("_id", None)
         resultados.append(doc)
+    # Portada = imagen de la página 1 (una sola query para toda la página).
+    portadas = {
+        p["libro_id"]: media_url(p.get("imagen_url"))
+        for p in pages_collection().find(
+            {"libro_id": {"$in": [d["libro_id"] for d in resultados]}, "numero": 1},
+            {"libro_id": 1, "imagen_url": 1},
+        )
+    }
+    for doc in resultados:
+        doc["portada_url"] = portadas.get(doc["libro_id"])
     return BookListResponse(total=total, resultados=resultados)
 
 
 @router.get("/facets", response_model=FacetsResponse)
 def facets() -> FacetsResponse:
-    """Facetas de género y autor (conteo de libros) para los filtros de la UI."""
+    """Facetas de los filtros de la UI (conteo de libros por metadato)."""
     pipeline = [
         {
             "$facet": {
                 "generos": _facet_pipeline("metadatos.genero"),
                 "autores": _facet_pipeline("metadatos.autor_normalizado"),
+                "tipos_libro": _facet_pipeline("metadatos.tipo_libro"),
+                "iglesias_origen": _facet_pipeline("metadatos.iglesia_origen"),
+                "temas": [
+                    {"$unwind": "$metadatos.temas"},
+                    *_facet_pipeline("metadatos.temas"),
+                ],
+                "anios": [
+                    {
+                        "$match": {
+                            "metadatos.anio_publicacion": {"$type": "int"}
+                        }
+                    },
+                    {
+                        "$group": {
+                            "_id": None,
+                            "min": {"$min": "$metadatos.anio_publicacion"},
+                            "max": {"$max": "$metadatos.anio_publicacion"},
+                        }
+                    },
+                ],
             }
         }
     ]
     block = next(iter(books_collection().aggregate(pipeline)), {})
+
+    def facet_values(name: str) -> list[FacetValue]:
+        return [
+            FacetValue(valor=doc["_id"], count=doc["count"])
+            for doc in block.get(name, [])
+            if doc["_id"] is not None
+        ]
+
+    anios = block.get("anios") or []
     return FacetsResponse(
-        generos=[
-            FacetValue(valor=doc["_id"], count=doc["count"])
-            for doc in block.get("generos", [])
-        ],
-        autores=[
-            FacetValue(valor=doc["_id"], count=doc["count"])
-            for doc in block.get("autores", [])
-        ],
+        generos=facet_values("generos"),
+        autores=facet_values("autores"),
+        tipos_libro=facet_values("tipos_libro"),
+        iglesias_origen=facet_values("iglesias_origen"),
+        temas=facet_values("temas"),
+        anio_min=anios[0]["min"] if anios else None,
+        anio_max=anios[0]["max"] if anios else None,
     )
 
 

@@ -69,9 +69,13 @@ def etapa_of(job: dict) -> str:
     return job.get("etapa") or _ETAPA_BY_ESTADO.get(job["estado"], "en_espera")
 
 
-def public_status(job: dict) -> dict:
-    """Job fields safe to show users (no internals)."""
-    return {
+def public_status(job: dict, *, include_owner: bool = False) -> dict:
+    """Job fields safe to show users (no internals).
+
+    `creado_por` solo se expone con `include_owner` (endpoints que ya exigen
+    sesión de editor); `GET /trabajos/{id}` es público y no lo incluye.
+    """
+    status = {
         "id": str(job["_id"]),
         "titulo": job.get("titulo") or (job.get("metadatos") or {}).get("titulo"),
         "estado": job["estado"],
@@ -83,6 +87,9 @@ def public_status(job: dict) -> dict:
         "creado_en": job.get("creado_en"),
         "actualizado_en": job.get("actualizado_en"),
     }
+    if include_owner:
+        status["creado_por"] = job.get("creado_por")
+    return status
 
 
 class LeaseLost(Exception):

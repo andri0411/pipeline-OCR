@@ -20,8 +20,16 @@ os.environ.setdefault(
 # Tests use the local backend unless a test builds its own S3Storage.
 # `.env` may point to R2 and an empty env var is ignored (env_ignore_empty),
 # so the local backend is forced on the cached settings instead.
-from app.config import get_settings as _get_settings  # noqa: E402
+from app.config import Settings, get_settings as _get_settings  # noqa: E402
 from app.services.storage import get_storage as _get_storage  # noqa: E402
+
+# Conservar el URI de Mongo del `.env` real para los tests de MongoDB; después
+# los tests NUNCA leen `.env` (env_file -> devnull): las credenciales de
+# desarrollo (API_KEY/AUTH_SECRET/S3/...) no se cuelan en los tests que asumen
+# el modo abierto, aunque un test haga `get_settings.cache_clear()`.
+_real_settings = _get_settings()
+os.environ.setdefault("MONGODB_URI", _real_settings.mongodb_uri)
+Settings.model_config["env_file"] = os.devnull
 
 _get_settings.cache_clear()
 _get_storage.cache_clear()
@@ -53,6 +61,20 @@ def _drop_test_database() -> None:
         pass
     finally:
         client.close()
+
+
+@pytest.fixture(autouse=True)
+def _open_dev_auth():
+    """Reaplica el modo abierto tras cualquier `get_settings.cache_clear()`.
+
+    El fixture `auth` de test_auth corre después (setenv + cache_clear), así que
+    sigue viendo credenciales; al terminar, este reset devuelve el modo abierto
+    al siguiente test.
+    """
+    settings = _get_settings()
+    settings.api_key = ""
+    settings.auth_secret = ""
+    yield
 
 
 @pytest.fixture(scope="session", autouse=True)

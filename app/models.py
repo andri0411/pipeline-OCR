@@ -178,6 +178,7 @@ class BookSummary(BaseModel):
     conteo_palabras_total: int
     caracteres_totales: int
     actualizado_en: Optional[datetime] = None
+    portada_url: Optional[str] = None
 
 
 class BookListResponse(BaseModel):
@@ -216,6 +217,11 @@ class FacetsResponse(BaseModel):
 
     generos: list[FacetValue] = Field(default_factory=list)
     autores: list[FacetValue] = Field(default_factory=list)
+    tipos_libro: list[FacetValue] = Field(default_factory=list)
+    iglesias_origen: list[FacetValue] = Field(default_factory=list)
+    temas: list[FacetValue] = Field(default_factory=list)
+    anio_min: Optional[int] = None
+    anio_max: Optional[int] = None
 
 
 class PageResponse(BaseModel):

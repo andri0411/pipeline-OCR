@@ -177,7 +177,7 @@ def list_jobs(limit: int = Query(20, ge=1, le=100), editor: dict = Depends(requi
     """Trabajos recientes del editor (admin: todos), del más nuevo al más viejo."""
     query = {} if editor["rol"] == "admin" else {"creado_por": editor["email"]}
     cursor = jobs_collection().find(query).sort([("creado_en", -1), ("_id", -1)]).limit(limit)
-    return [jobs.public_status(job) for job in cursor]
+    return [jobs.public_status(job, include_owner=True) for job in cursor]
 
 
 @router.get("/trabajos/{job_id}")

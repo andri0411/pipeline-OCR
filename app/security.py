@@ -6,7 +6,8 @@ HS256 signed with `AUTH_SECRET`; claims `sub`=`email`, `iat`, `exp` (lifetime
 `Authorization: Bearer <jwt>`.
 
 Roles: bootstrap admins from `ADMIN_EMAILS` (no DB row needed), otherwise the
-`editores` collection `{email, rol: "editor"|"admin", creado}`.
+`editores` collection `{email, rol: "editor"|"admin", creado}`. Any verified
+sign-in without a row is auto-enrolled as `editor` on first API call.
 
 Dev mode: with neither `API_KEY` nor `AUTH_SECRET`, writes stay open
 (`main.lifespan` logs a warning).
@@ -15,8 +16,10 @@ Dev mode: with neither `API_KEY` nor `AUTH_SECRET`, writes stay open
 from __future__ import annotations
 
 import hmac
+from datetime import datetime, timezone
 
 import jwt
+from pymongo import ReturnDocument
 from fastapi import Depends, Header, HTTPException, Request, status
 
 from app.config import get_settings
@@ -60,11 +63,18 @@ def bearer_email(request: Request) -> str | None:
 
 
 def role_of(email: str) -> str | None:
-    """`admin` for ADMIN_EMAILS, else the `editores` row's rol, else `None`."""
+    """`admin` for ADMIN_EMAILS; else the `editores` row's rol, enrolling the
+    verified email as `editor` when it has no row yet."""
     admins = {e.strip().lower() for e in get_settings().admin_emails.split(",") if e.strip()}
     if email in admins:
         return "admin"
-    row = editors_collection().find_one({"email": email}, {"rol": 1})
+    row = editors_collection().find_one_and_update(
+        {"email": email},
+        {"$setOnInsert": {"rol": "editor", "creado": datetime.now(timezone.utc)}},
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+        projection={"rol": 1},
+    )
     return row["rol"] if row else None
 
 

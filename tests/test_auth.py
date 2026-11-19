@@ -70,10 +70,12 @@ def test_bootstrap_admin_case_insensitive_without_db(auth) -> None:
 
 
 @needs_mongo
-def test_non_editor_token_is_403_on_writes(auth, editores) -> None:
-    assert client.get("/api/v1/yo", headers=bearer(token())).json() == {"email": "ana@example.com", "rol": None}
-    response = client.post("/api/v1/uploads", json={"archivos": []}, headers=bearer(token()))
-    assert response.status_code == 403
+def test_first_sign_in_auto_enrolls_as_editor(auth, editores) -> None:
+    response = client.get("/api/v1/yo", headers=bearer(token()))
+    assert response.json() == {"email": "ana@example.com", "rol": "editor"}
+    assert editores.find_one({"email": "ana@example.com"})["rol"] == "editor"
+    # Ya enrolada, puede escribir (422 = pasó auth a validación).
+    assert client.post("/api/v1/uploads", json={"archivos": []}, headers=bearer(token())).status_code == 422
 
 
 def test_writes_need_credentials_when_configured(auth) -> None:
@@ -104,7 +106,8 @@ def test_admin_manages_editors(auth, editores) -> None:
 
     assert client.delete("/api/v1/editores/ANA@example.com", headers=admin).status_code == 204
     assert client.delete("/api/v1/editores/ana@example.com", headers=admin).status_code == 204
-    assert client.get("/api/v1/yo", headers=ana).json()["rol"] is None
+    # Al volver a entrar se reenrola sola como editor (auto-registro).
+    assert client.get("/api/v1/yo", headers=ana).json()["rol"] == "editor"
 
 
 @needs_mongo
@@ -142,3 +145,49 @@ def test_server_path_ingest_is_admin_or_ops_only(auth, editores) -> None:
     editores.insert_one({"email": "ana@example.com", "rol": "editor"})
     body = {"root": "no/existe"}
     assert client.post("/api/v1/ingest", json=body, headers=bearer(token())).status_code == 403
+
+
+@needs_mongo
+def test_estadisticas_scope_and_ownership(auth, editores) -> None:
+    from app.db import books_collection, jobs_collection
+    from app.services import jobs as jobs_svc
+
+    editores.update_one({"email": "ana@example.com"}, {"$set": {"rol": "editor"}}, upsert=True)
+    ana = bearer(token("ana@example.com"))
+    admin = bearer(token("boss@example.com"))
+
+    assert client.get("/api/v1/estadisticas").status_code == 401
+
+    # Editor ve los globales pero no el desglose por integrante.
+    editor = client.get("/api/v1/estadisticas", headers=ana)
+    assert editor.status_code == 200
+    assert editor.json()["por_integrante"] == []
+
+    jobs_collection().delete_many({"libro_id": "stats-libro"})
+    books_collection().delete_many({"libro_id": "stats-libro"})
+    job_id = jobs_svc.create_job(
+        libro_id="stats-libro",
+        archivos=[{"nombre": "a.txt", "tipo_contenido": "text/plain", "tamano": 1,
+                   "sha256": "0" * 64, "clave": "k"}],
+        metadatos={},
+        estado="completado",
+        creado_por="ana@example.com",
+    )
+    books_collection().insert_one(
+        {"libro_id": "stats-libro", "metadatos": {}, "estado_ingesta": "listo",
+         "conteo_paginas": 3, "creado_por": "ana@example.com"}
+    )
+
+    body = client.get("/api/v1/estadisticas", headers=admin).json()
+    por = {i["email"]: i for i in body["por_integrante"]}
+    assert por["ana@example.com"]["libros"] == 1
+    assert por["ana@example.com"]["paginas"] == 3
+    assert por["ana@example.com"]["completados"] == 1
+    assert "meta_paginas" in body
+
+    # `creado_por` se expone en el listado autenticado, no en el estado público.
+    listed = client.get("/api/v1/trabajos", headers=ana).json()
+    mine = next(j for j in listed if j["id"] == job_id)
+    assert mine["creado_por"] == "ana@example.com"
+    public = client.get(f"/api/v1/trabajos/{job_id}").json()
+    assert "creado_por" not in public

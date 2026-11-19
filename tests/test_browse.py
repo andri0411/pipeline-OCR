@@ -128,6 +128,26 @@ def test_facets_aggregation_counts(tmp_path: Path) -> None:
     assert counts == sorted(counts, reverse=True)
 
 
+def test_facets_extended_metadata(tmp_path: Path) -> None:
+    _seed_book(
+        tmp_path / "fx", "browse-fac-x", genero="facet-gen-m", autor_normalizado="Facet Autor M", pages=1,
+        extra_meta={"tipo_libro": "fac-tipo-x", "iglesia_origen": "fac-iglesia-x",
+                    "temas": ["fac-tema-a", "fac-tema-b"], "anio_publicacion": 1500},
+    )
+    client = TestClient(app)
+
+    body = client.get(f"{API}/facets").json()
+    tipos = {t["valor"]: t["count"] for t in body["tipos_libro"]}
+    iglesias = {i["valor"]: i["count"] for i in body["iglesias_origen"]}
+    temas = {t["valor"]: t["count"] for t in body["temas"]}
+
+    assert tipos["fac-tipo-x"] == 1
+    assert iglesias["fac-iglesia-x"] == 1
+    assert temas["fac-tema-a"] == 1
+    assert temas["fac-tema-b"] == 1
+    assert body["anio_min"] <= 1500 <= body["anio_max"]
+
+
 def test_books_filters_by_genero_and_autor(tmp_path: Path) -> None:
     _seed_book(tmp_path / "f1", "browse-filter-a", genero="filtro-gen-1", autor_normalizado="López, Ana", pages=1)
     _seed_book(tmp_path / "f2", "browse-filter-b", genero="filtro-gen-2", autor_normalizado="García, Beto", pages=1)

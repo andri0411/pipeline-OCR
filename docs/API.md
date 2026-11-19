@@ -42,7 +42,7 @@ defecto `http://localhost:3000,http://localhost:3010`). Necesario para que la PW
 | `POST` | `/uploads/{id}/completar` | Verifica (HEAD) los objetos subidos y encola el trabajo (`202`). |
 | `GET` | `/trabajos/{id}` | Estado público del trabajo: `titulo`, `estado`, `etapa`, `progreso`, `error`, `libro_id` (al completar). |
 | `GET` | `/trabajos?limit=20` | Editor: sus trabajos recientes (admin: todos). |
-| `GET` | `/yo` | `{ email, rol }` del token Bearer (`rol` null si no es editor); 401 sin token. |
+| `GET` | `/yo` | `{ email, rol }` del token Bearer; el primer acceso auto-enrola como `editor` (admins vienen de `ADMIN_EMAILS`); 401 sin token. |
 | `GET` | `/editores` | Admin: lista `[{ email, rol, creado }]`. |
 | `POST` | `/editores` | Admin: alta/cambio `{ email, rol: "editor"|"admin" }` (`201`). |
 | `DELETE` | `/editores/{email}` | Admin: baja (`204`, idempotente). |

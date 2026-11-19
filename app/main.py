@@ -8,11 +8,13 @@ from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pymongo.errors import PyMongoError
 
 from app.config import get_settings
 from app.db import ensure_indexes, get_client
-from app.routers import books, citations, editors, ingest, jobs, search, upload
+from app.routers import books, citations, editors, ingest, jobs, search, stats, upload
 from app.services.jobs import Worker
 from app.services.storage import LocalStorage, get_storage
 
@@ -66,6 +68,16 @@ app.add_middleware(
     allow_credentials=False,
 )
 
+@app.exception_handler(PyMongoError)
+async def mongo_unavailable(_request, exc: PyMongoError):
+    """Mongo caído (ServerSelectionTimeoutError y familia) -> 503 limpio."""
+    logger.warning("MongoDB no disponible durante la petición: %s", exc)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "La base de datos no está disponible; inténtalo de nuevo en unos segundos."},
+    )
+
+
 API_PREFIX = "/api/v1"
 
 app.include_router(ingest.router, prefix=API_PREFIX)
@@ -75,6 +87,7 @@ app.include_router(search.router, prefix=API_PREFIX)
 app.include_router(books.router, prefix=API_PREFIX)
 app.include_router(citations.router, prefix=API_PREFIX)
 app.include_router(editors.router, prefix=API_PREFIX)
+app.include_router(stats.router, prefix=API_PREFIX)
 
 # `/media` solo existe con el backend local; con S3 las URLs apuntan al bucket.
 if isinstance(get_storage(), LocalStorage):

@@ -22,7 +22,7 @@ class EditorRequest(BaseModel):
 
 @router.get("/yo")
 def me(request: Request) -> dict:
-    """`{email, rol}` of the bearer token (`rol` is null for non-editors); 401 without one."""
+    """`{email, rol}` of the bearer token; first call auto-enrolls as `editor`; 401 without one."""
     email = bearer_email(request)
     if not email:
         raise HTTPException(401, "Falta el token (Authorization: Bearer).", headers={"WWW-Authenticate": "Bearer"})

@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     rate_limit_write_per_min: int = 20  # per client (uploads, edits, ingest)
     ingest_allowed_roots: str = ""  # absolute dirs for POST /ingest, comma separated; empty => disabled
     cors_origins: str = "http://localhost:3000,http://localhost:3010"  # orígenes permitidos, separados por coma
+    meta_paginas_periodo: int = 0  # meta de páginas del periodo para el panel (0 = sin meta)
 
 
 @lru_cache
