@@ -47,6 +47,10 @@ def _facet_pipeline(field: str) -> list[dict]:
 
 @router.get("/books", response_model=BookListResponse)
 def list_books(
+    q: str | None = Query(
+        None, max_length=300,
+        description="Busca en título y autor (contiene, insensible a mayúsculas/diacríticos).",
+    ),
     genero: str | None = Query(None, description="Filtra por género (match exacto)."),
     autor: str | None = Query(
         None, description="Filtra por autor (contiene, insensible a mayúsculas/diacríticos)."
@@ -70,6 +74,13 @@ def list_books(
     """
     books = books_collection()
     filters: dict = {}
+    if q:
+        patron = {"$regex": make_diacritic_insensitive_pattern(q), "$options": "i"}
+        filters["$or"] = [
+            {"metadatos.titulo": patron},
+            {"metadatos.autor": patron},
+            {"metadatos.autor_normalizado": patron},
+        ]
     if genero:
         filters["metadatos.genero"] = genero
     if tipo_libro:
