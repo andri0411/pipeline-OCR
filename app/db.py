@@ -101,18 +101,31 @@ def pages_collections() -> list[Collection]:
     return [db["pages"] for db in alive_dbs()]
 
 
+def _db_llena(db: Database, cap_libros: int, cap_mb: int) -> bool:
+    """La BD llegó a su cupo de libros o de datos (0 = sin tope en cada uno)."""
+    if cap_libros > 0 and db["books"].estimated_document_count() >= cap_libros:
+        return True
+    if cap_mb > 0:
+        try:
+            if db.command("dbStats")["dataSize"] >= cap_mb * 1024 * 1024:
+                return True
+        except Exception:  # noqa: BLE001 - si no se puede medir, no arriesgar
+            return True
+    return False
+
+
 def writable_db() -> Database:
     """BD destino de libros/páginas nuevos.
 
-    La primera BD viva bajo `db_capacidad_libros` libros; si todas están
-    llenas (o el cupo es 0), la última viva absorbe las escrituras.
+    Llena las BDs en orden: la primera viva bajo `db_capacidad_libros` libros
+    y `db_capacidad_mb` MB de datos; si todas llegan al cupo (o no hay cupos),
+    la última viva absorbe las escrituras.
     """
     dbs = alive_dbs() or get_dbs()[-1:]
-    cap = get_settings().db_capacidad_libros
-    if cap > 0:
-        for db in dbs[:-1]:
-            if db["books"].estimated_document_count() < cap:
-                return db
+    settings = get_settings()
+    for db in dbs[:-1]:
+        if not _db_llena(db, settings.db_capacidad_libros, settings.db_capacidad_mb):
+            return db
     return dbs[-1]
 
 

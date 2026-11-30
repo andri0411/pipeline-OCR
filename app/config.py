@@ -29,9 +29,12 @@ class Settings(BaseSettings):
     # (trabajos/editores); books/pages se reparten entre todas. Prefijo
     # `disabled:` en una entrada => se conserva pero no se usa.
     mongodb_uris: str = ""
-    # Máx. libros por BD al escribir (0 = sin cupo => siempre la última BD del pool);
-    # si todas están llenas, la última absorbe el excedente.
-    db_capacidad_libros: int = 0
+    # Cupos por BD al escribir: se llena cada BD en orden hasta el tope y se
+    # salta a la siguiente (la última absorbe el excedente). 0 = sin tope.
+    db_capacidad_libros: int = 0  # máx. libros por BD
+    # Máx. MB de datos (dbStats.dataSize) por BD; 450 ≈ margen bajo los 512MB
+    # del tier gratis de Atlas. Sin cupos => siempre la primera BD viva.
+    db_capacidad_mb: int = 450
     mistral_api_key: str = ""
     mistral_ocr_model: str = "mistral-ocr-latest"
     ocr_provider: str = "tesseract"  # tesseract | mistral | glm (registry in services/ocr.py)

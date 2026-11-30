@@ -32,6 +32,8 @@ services:
       - {key: INGEST_ALLOWED_ROOTS, value: ""}  # empty => POST /ingest disabled (use presigned uploads)
       # Pool multi-BD del catalogo: URIs separadas por coma (cada una puede
       # traer la BD en el path); vacio => solo MONGODB_URI. `disabled:` apaga
-      # una entrada. Cupo de libros por BD al escribir (0 => ultima del pool).
+      # una entrada. Cupos al escribir: llena cada BD en orden (libros y/o MB)
+      # y salta a la siguiente; la ultima absorbe el excedente.
       - {key: MONGODB_URIS, sync: false}
       - {key: DB_CAPACIDAD_LIBROS, value: "0"}
+      - {key: DB_CAPACIDAD_MB, value: "450"}
