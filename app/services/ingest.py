@@ -30,7 +30,7 @@ from typing import Any
 from pymongo import UpdateOne
 
 from app.config import get_settings
-from app.db import books_collection, pages_collection
+from app.db import db_for_libro, writable_db
 from app.models import Capitulo, Libro, Metadatos, OcrInfo, Pagina, Procedencia
 from app.services import ocr as ocr_service
 from app.services import pdf_classify, render, scan, structure
@@ -967,15 +967,20 @@ def _persist(libro: dict, storage: Storage, originals: Iterable[str] = ()) -> No
     libro["estado_ingesta"] = "indexed"
     libro["actualizado_en"] = now
 
+    # Libro nuevo => BD con cupo (`writable_db`); existente => la BD que ya lo
+    # contiene, para que sus páginas queden junto al documento `books`.
+    db = db_for_libro(libro_id)
+    if db is None:
+        db = writable_db()
     doc = {k: v for k, v in libro.items() if k != "creado_en"}
-    books_collection().update_one(
+    db["books"].update_one(
         {"libro_id": libro_id},
         {"$set": doc, "$setOnInsert": {"creado_en": now}},
         upsert=True,
     )
 
     numeros = [pagina["numero"] for pagina in libro["paginas"]]
-    pages = pages_collection()
+    pages = db["pages"]
 
     metadatos = libro.get("metadatos", {})
     operaciones = [

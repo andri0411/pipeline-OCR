@@ -34,7 +34,7 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from pymongo import ReturnDocument
 
-from app.db import books_collection, job_pages_collection, jobs_collection
+from app.db import db_for_libro, job_pages_collection, jobs_collection
 from app.services import ingest, pdf_classify, render, structure
 from app.services import storage as storage_service
 from app.services.extract import FUENTE_PDF_ESCANEADO, FUENTE_TEXTO
@@ -377,7 +377,7 @@ def _discard_deleted(job: dict) -> None:
     """The book was deleted mid-job: drop checkpoints and media written since."""
     logger.warning("Job %s was deleted while processing; discarding its output", job["_id"])
     job_pages_collection().delete_many({"trabajo_id": job["_id"]})
-    if books_collection().find_one({"libro_id": job["libro_id"]}, {"_id": 1}) is None:
+    if db_for_libro(job["libro_id"]) is None:
         storage_service.get_storage().delete_prefix(f"{job['libro_id']}/")
 
 

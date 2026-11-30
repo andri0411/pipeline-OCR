@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.db import books_collection, pages_collection
+from app.db import db_for_libro
 from app.models import CitationResponse
 from app.services.citation import build_citation
 
@@ -18,12 +18,13 @@ def cite(
     estilo: str = Query("apa", description="apa | chicago | mla"),
 ) -> CitationResponse:
     """Genera una cita formateada para una página."""
-    book = books_collection().find_one({"libro_id": libro_id}, {"metadatos": 1})
+    db = db_for_libro(libro_id)
+    book = db["books"].find_one({"libro_id": libro_id}, {"metadatos": 1}) if db is not None else None
     if not book:
         raise HTTPException(status_code=404, detail=f"Libro no encontrado: {libro_id}")
 
     ref = f"{libro_id}/pagina/{numero}"
-    if not pages_collection().find_one({"ref": ref}, {"ref": 1}):
+    if not db["pages"].find_one({"ref": ref}, {"ref": 1}):
         raise HTTPException(status_code=404, detail=f"Página no encontrada: {ref}")
 
     try:

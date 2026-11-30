@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from html import escape
 
-from app.db import pages_collection
+from app.db import pages_collections
 from app.models import SearchHit
 from app.services.storage import media_url
 from app.services.text import fold_text, make_diacritic_insensitive_pattern
@@ -128,8 +128,6 @@ def search_pages(
     que un término sin acentos ("justificacion") haga match. Devuelve
     `(total, resultados)`.
     """
-    pages = pages_collection()
-
     filters: dict = {"$text": {"$search": fold_text(query)}}
     if genero:
         filters["genero"] = genero
@@ -140,18 +138,28 @@ def search_pages(
     if tema:
         filters["temas"] = tema
     if autor:
-        filters["autor_normalizado"] = {
-            "$regex": make_diacritic_insensitive_pattern(autor),
-            "$options": "i",
-        }
+        # `autor_normalizado` no siempre existe; `autor` en bruto es el respaldo.
+        patron = {"$regex": make_diacritic_insensitive_pattern(autor), "$options": "i"}
+        filters.setdefault("$and", []).append(
+            {"$or": [{"autor": patron}, {"autor_normalizado": patron}]}
+        )
 
-    total = pages.count_documents(filters)
-    cursor = (
-        pages.find(filters, {"score": {"$meta": "textScore"}})
-        # Tie-breakers keep pagination stable (equal scores are common).
-        .sort([("score", {"$meta": "textScore"}), ("libro_id", 1), ("numero", 1)])
-        .skip(offset)
-        .limit(limit)
+    # La colección `pages` se reparte entre las BDs del pool: se consulta cada
+    # una y se fusiona por score (desempate igual que el sort de Mongo).
+    total = 0
+    merged: list[dict] = []
+    for pages in pages_collections():
+        total += pages.count_documents(filters)
+        merged.extend(
+            pages.find(filters, {"score": {"$meta": "textScore"}})
+            # Tie-breakers keep pagination stable (equal scores are common).
+            .sort([("score", {"$meta": "textScore"}), ("libro_id", 1), ("numero", 1)])
+            .limit(offset + limit)
+        )
+    merged.sort(
+        key=lambda d: (-(d.get("score") or 0), d.get("libro_id", ""), d.get("numero", 0))
     )
-    results = [_hit_from_doc(doc, query, doc.get("score")) for doc in cursor]
+    results = [
+        _hit_from_doc(doc, query, doc.get("score")) for doc in merged[offset : offset + limit]
+    ]
     return total, results

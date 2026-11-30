@@ -183,7 +183,7 @@ def test_estadisticas_scope_and_ownership(auth, editores) -> None:
     assert por["ana@example.com"]["libros"] == 1
     assert por["ana@example.com"]["paginas"] == 3
     assert por["ana@example.com"]["completados"] == 1
-    assert "meta_paginas" in body
+    assert "meta_libros" in body
 
     # `creado_por` se expone en el listado autenticado, no en el estado público.
     listed = client.get("/api/v1/trabajos", headers=ana).json()

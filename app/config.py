@@ -23,6 +23,15 @@ class Settings(BaseSettings):
 
     mongodb_uri: str = "mongodb://localhost:27017"
     mongodb_db: str = "biblioteca"
+    # Pool de BDs para repartir el catálogo: URIs separadas por coma (cada una
+    # puede traer la BD en el path: "...clusterX.mongodb.net/edu_cloud_prod").
+    # Vacío => solo mongodb_uri + mongodb_db. La primera URI es la primaria
+    # (trabajos/editores); books/pages se reparten entre todas. Prefijo
+    # `disabled:` en una entrada => se conserva pero no se usa.
+    mongodb_uris: str = ""
+    # Máx. libros por BD al escribir (0 = sin cupo => siempre la última BD del pool);
+    # si todas están llenas, la última absorbe el excedente.
+    db_capacidad_libros: int = 0
     mistral_api_key: str = ""
     mistral_ocr_model: str = "mistral-ocr-latest"
     ocr_provider: str = "tesseract"  # tesseract | mistral | glm (registry in services/ocr.py)
@@ -56,7 +65,7 @@ class Settings(BaseSettings):
     rate_limit_write_per_min: int = 20  # per client (uploads, edits, ingest)
     ingest_allowed_roots: str = ""  # absolute dirs for POST /ingest, comma separated; empty => disabled
     cors_origins: str = "http://localhost:3000,http://localhost:3010"  # orígenes permitidos, separados por coma
-    meta_paginas_periodo: int = 0  # meta de páginas del periodo para el panel (0 = sin meta)
+    meta_libros_periodo: int = 1000  # meta de libros del periodo para el panel (0 = sin meta)
 
 
 @lru_cache

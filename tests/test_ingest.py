@@ -80,8 +80,7 @@ def test_persist_prunes_media_not_referenced_by_the_new_book(monkeypatch, tmp_pa
     from app.services import ingest
     from app.services.storage import LocalStorage
 
-    monkeypatch.setattr(ingest, "books_collection", MagicMock())
-    monkeypatch.setattr(ingest, "pages_collection", MagicMock())
+    monkeypatch.setattr(ingest, "db_for_libro", MagicMock(return_value=MagicMock()))
     storage = LocalStorage(tmp_path)
     for key in ("b/manual.pdf", "b/viejo.pdf", "b/paginas/1.png", "b/paginas/2.png",
                 "b/figuras/1-0.png", "b/figuras/1-1.png", "b-2/paginas/1.png"):

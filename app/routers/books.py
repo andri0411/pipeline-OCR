@@ -13,7 +13,14 @@ from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.config import get_settings
-from app.db import books_collection, job_pages_collection, jobs_collection, pages_collection
+from app.db import (
+    alive_dbs,
+    books_collections,
+    db_for_libro,
+    job_pages_collection,
+    jobs_collection,
+    pages_collections,
+)
 from app.models import (
     BookListResponse,
     FacetValue,
@@ -72,7 +79,6 @@ def list_books(
     `capitulo_numero`/`capitulo_titulo` se combinan con `$elemMatch` sobre el
     arreglo `capitulos`: ambas condiciones deben cumplirse en el MISMO capítulo.
     """
-    books = books_collection()
     filters: dict = {}
     if q:
         patron = {"$regex": make_diacritic_insensitive_pattern(q), "$options": "i"}
@@ -107,25 +113,39 @@ def list_books(
     if capitulo_match:
         filters["capitulos"] = {"$elemMatch": capitulo_match}
     if autor:
-        filters["metadatos.autor_normalizado"] = {
-            "$regex": make_diacritic_insensitive_pattern(autor),
-            "$options": "i",
-        }
-    total = books.count_documents(filters)
-    projection = {"paginas": 0}
-    cursor = books.find(filters, projection).skip(offset).limit(limit)
-    resultados = []
-    for doc in cursor:
-        doc.pop("_id", None)
-        resultados.append(doc)
-    # Portada = imagen de la página 1 (una sola query para toda la página).
-    portadas = {
-        p["libro_id"]: media_url(p.get("imagen_url"))
-        for p in pages_collection().find(
-            {"libro_id": {"$in": [d["libro_id"] for d in resultados]}, "numero": 1},
-            {"libro_id": 1, "imagen_url": 1},
+        # `autor_normalizado` no siempre existe (metadatos importados solo con
+        # `autor`); se matchean ambos. `$and` evita pisar el `$or` de `q`.
+        patron = {"$regex": make_diacritic_insensitive_pattern(autor), "$options": "i"}
+        filters.setdefault("$and", []).append(
+            {"$or": [{"metadatos.autor": patron}, {"metadatos.autor_normalizado": patron}]}
         )
-    }
+    # El catálogo se reparte entre las BDs del pool: orden "concat" (primero
+    # los libros de la BD 1, luego la 2, ...) con el `offset` repartido.
+    projection = {"paginas": 0}
+    colls = books_collections()
+    counts = [c.count_documents(filters) for c in colls]
+    total = sum(counts)
+    resultados: list[dict] = []
+    remaining = offset
+    for coll, count in zip(colls, counts):
+        if len(resultados) >= limit:
+            break
+        if remaining >= count:
+            remaining -= count
+            continue
+        for doc in coll.find(filters, projection).skip(remaining).limit(limit - len(resultados)):
+            doc.pop("_id", None)
+            resultados.append(doc)
+        remaining = 0
+    # Portada = imagen de la página 1 (una query por BD para toda la página).
+    ids = [d["libro_id"] for d in resultados]
+    portadas: dict = {}
+    for pages in pages_collections():
+        for p in pages.find(
+            {"libro_id": {"$in": ids}, "numero": 1},
+            {"libro_id": 1, "imagen_url": 1},
+        ):
+            portadas[p["libro_id"]] = media_url(p.get("imagen_url"))
     for doc in resultados:
         doc["portada_url"] = portadas.get(doc["libro_id"])
     return BookListResponse(total=total, resultados=resultados)
@@ -138,7 +158,11 @@ def facets() -> FacetsResponse:
         {
             "$facet": {
                 "generos": _facet_pipeline("metadatos.genero"),
-                "autores": _facet_pipeline("metadatos.autor_normalizado"),
+                "autores": [
+                    # `autor_normalizado` falta en metadatos importados: cae a `autor`.
+                    {"$set": {"_autor": {"$ifNull": ["$metadatos.autor_normalizado", "$metadatos.autor"]}}},
+                    *_facet_pipeline("_autor"),
+                ],
                 "tipos_libro": _facet_pipeline("metadatos.tipo_libro"),
                 "iglesias_origen": _facet_pipeline("metadatos.iglesia_origen"),
                 "temas": [
@@ -162,12 +186,28 @@ def facets() -> FacetsResponse:
             }
         }
     ]
-    block = next(iter(books_collection().aggregate(pipeline)), {})
+    # Mismo pipeline por BD: se suman los conteos por valor (`anios` combina
+    # min/max globales).
+    block: dict = {}
+    for coll in books_collections():
+        part = next(iter(coll.aggregate(pipeline)), {})
+        for name, docs in part.items():
+            if name == "anios":
+                block.setdefault("anios", []).extend(docs)
+                continue
+            merged = {d["_id"]: d["count"] for d in block.get(name, [])}
+            for d in docs:
+                merged[d["_id"]] = merged.get(d["_id"], 0) + d["count"]
+            block[name] = [{"_id": k, "count": v} for k, v in merged.items()]
 
     def facet_values(name: str) -> list[FacetValue]:
+        docs = sorted(
+            block.get(name, []),
+            key=lambda d: (-d["count"], d["_id"] if d["_id"] is not None else ""),
+        )
         return [
             FacetValue(valor=doc["_id"], count=doc["count"])
-            for doc in block.get(name, [])
+            for doc in docs
             if doc["_id"] is not None
         ]
 
@@ -178,8 +218,8 @@ def facets() -> FacetsResponse:
         tipos_libro=facet_values("tipos_libro"),
         iglesias_origen=facet_values("iglesias_origen"),
         temas=facet_values("temas"),
-        anio_min=anios[0]["min"] if anios else None,
-        anio_max=anios[0]["max"] if anios else None,
+        anio_min=min((a["min"] for a in anios), default=None),
+        anio_max=max((a["max"] for a in anios), default=None),
     )
 
 
@@ -190,10 +230,11 @@ def list_pages(
     offset: int = Query(0, ge=0),
 ) -> PageListResponse:
     """Índice de páginas del libro (sin texto), para armar el lector."""
-    if not books_collection().find_one({"libro_id": libro_id}, {"_id": 1}):
+    db = db_for_libro(libro_id)
+    if db is None:
         raise HTTPException(status_code=404, detail=f"Libro no encontrado: {libro_id}")
 
-    pages = pages_collection()
+    pages = db["pages"]
     filtro = {"libro_id": libro_id}
     total = pages.count_documents(filtro)
     projection = {
@@ -214,7 +255,8 @@ def list_pages(
 @router.get("/books/{libro_id}")
 def get_book(libro_id: str) -> dict:
     """Devuelve metadatos y capítulos de un libro (sin texto de páginas)."""
-    doc = books_collection().find_one({"libro_id": libro_id}, {"paginas": 0})
+    db = db_for_libro(libro_id)
+    doc = db["books"].find_one({"libro_id": libro_id}, {"paginas": 0}) if db is not None else None
     if not doc:
         raise HTTPException(status_code=404, detail=f"Libro no encontrado: {libro_id}")
     doc.pop("_id", None)
@@ -224,9 +266,12 @@ def get_book(libro_id: str) -> dict:
 @router.get("/ref/{libro_id}/pagina/{numero}", response_model=PageResponse)
 def get_page(libro_id: str, numero: int, q: str | None = Query(None, max_length=500, description="Localización literal: términos independientes o frases entre comillas dobles.")) -> PageResponse:
     """Devuelve el texto de una página y las refs anterior/siguiente."""
-    pages = pages_collection()
     ref = f"{libro_id}/pagina/{numero}"
-    doc = pages.find_one({"ref": ref})
+    pages = next(
+        (p for p in pages_collections() if p.find_one({"ref": ref}, {"_id": 1})),
+        None,
+    )
+    doc = pages.find_one({"ref": ref}) if pages is not None else None
     if not doc:
         raise HTTPException(status_code=404, detail=f"Página no encontrada: {ref}")
 
@@ -268,7 +313,10 @@ def get_page_image(libro_id: str, numero: int) -> Response:
         raise HTTPException(status_code=400, detail=f"numero inválido: {numero}")
 
     ref = f"{libro_id}/pagina/{numero}"
-    doc = pages_collection().find_one({"ref": ref}, {"imagen_url": 1})
+    doc = next(
+        (d for p in pages_collections() if (d := p.find_one({"ref": ref}, {"imagen_url": 1}))),
+        None,
+    )
     imagen_url = doc.get("imagen_url") if doc else None
     if not imagen_url:
         raise HTTPException(status_code=404, detail=f"Imagen no encontrada: {ref}")
@@ -341,16 +389,17 @@ def update_book(libro_id: str, payload: LibroPatch) -> dict:
     for required in ("titulo", "idioma", "temas"):
         if required in changes and changes[required] is None:
             raise HTTPException(status_code=422, detail=f"{required} no puede ser null.")
-    if not books_collection().find_one({"libro_id": libro_id}, {"_id": 1}):
+    db = db_for_libro(libro_id)
+    if db is None:
         raise HTTPException(status_code=404, detail=f"Libro no encontrado: {libro_id}")
     if changes:
-        books_collection().update_one({"libro_id": libro_id}, {"$set": {
+        db["books"].update_one({"libro_id": libro_id}, {"$set": {
             **{f"metadatos.{k}": v for k, v in changes.items()}, "actualizado_en": datetime.now(timezone.utc)}})
         page_changes = {k: v for k, v in changes.items() if k in _PAGE_FIELDS}
         if "titulo" in page_changes:
             page_changes["titulo_busqueda"] = fold_text(page_changes["titulo"])
         if page_changes:
-            pages_collection().update_many({"libro_id": libro_id}, {"$set": page_changes})
+            db["pages"].update_many({"libro_id": libro_id}, {"$set": page_changes})
     return get_book(libro_id)
 
 
@@ -361,8 +410,9 @@ def delete_book(libro_id: str) -> Response:
     job_ids = [j["_id"] for j in jobs_collection().find({"libro_id": libro_id}, {"_id": 1})]
     job_pages_collection().delete_many({"trabajo_id": {"$in": job_ids}})
     jobs_collection().delete_many({"_id": {"$in": job_ids}})
-    pages_collection().delete_many({"libro_id": libro_id})
-    books_collection().delete_one({"libro_id": libro_id})
+    for db in alive_dbs():
+        db["pages"].delete_many({"libro_id": libro_id})
+        db["books"].delete_one({"libro_id": libro_id})
     storage_service.get_storage().delete_prefix(f"{libro_id}/")
     return Response(status_code=204)
 
@@ -379,7 +429,8 @@ class ReprocesarRequest(BaseModel):
 @router.post("/books/{libro_id}/reprocesar", status_code=202, dependencies=[Depends(limit_write), Depends(require_editor)])
 def reprocess_book(libro_id: str, payload: ReprocesarRequest | None = None) -> dict:
     """Requeue the book's ingest job from its stored originals, keeping edited metadata."""
-    book = books_collection().find_one({"libro_id": libro_id}, {"metadatos": 1})
+    db = db_for_libro(libro_id)
+    book = db["books"].find_one({"libro_id": libro_id}, {"metadatos": 1}) if db is not None else None
     if not book:
         raise HTTPException(status_code=404, detail=f"Libro no encontrado: {libro_id}")
     job = jobs_collection().find_one({"libro_id": libro_id}, sort=[("creado_en", -1)])

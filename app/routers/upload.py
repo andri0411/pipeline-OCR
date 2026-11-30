@@ -11,7 +11,7 @@ import json
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from app.config import get_settings
-from app.db import books_collection
+from app.db import db_for_libro, writable_db
 from app.ratelimit import limit_write
 from app.security import require_editor
 from app.services.ingest import UploadedFileData, ingest_uploaded_files
@@ -66,5 +66,8 @@ def ingest_upload(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if editor["email"]:
-        books_collection().update_one({"libro_id": summary["libro_id"]}, {"$set": {"creado_por": editor["email"]}})
+        db = db_for_libro(summary["libro_id"])
+        if db is None:
+            db = writable_db()
+        db["books"].update_one({"libro_id": summary["libro_id"]}, {"$set": {"creado_por": editor["email"]}})
     return summary

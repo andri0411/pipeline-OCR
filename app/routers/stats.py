@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from app.config import get_settings
-from app.db import books_collection, jobs_collection, pages_collection
+from app.db import books_collections, jobs_collection, pages_collections
 from app.security import require_editor
 
 router = APIRouter(tags=["estadisticas"])
@@ -16,7 +16,6 @@ _ACTIVOS = ["esperando_subida", "pendiente", "procesando"]
 @router.get("/estadisticas")
 def estadisticas(editor: dict = Depends(require_editor)) -> dict:
     """Indicadores globales; `por_integrante` solo se calcula para admin."""
-    books = books_collection()
     jobs = jobs_collection()
     trabajos = {
         doc["_id"]: doc["count"]
@@ -25,23 +24,23 @@ def estadisticas(editor: dict = Depends(require_editor)) -> dict:
         )
     }
     resultado = {
-        "libros_digitalizados": books.count_documents({}),
-        "paginas_procesadas": pages_collection().count_documents({}),
+        "libros_digitalizados": sum(c.count_documents({}) for c in books_collections()),
+        "paginas_procesadas": sum(c.count_documents({}) for c in pages_collections()),
         "trabajos": {
             "activos": sum(trabajos.get(e, 0) for e in _ACTIVOS),
             "completados": trabajos.get("completado", 0),
             "fallidos": trabajos.get("fallido", 0),
             "por_estado": trabajos,
         },
-        "meta_paginas": get_settings().meta_paginas_periodo or None,
+        "meta_libros": get_settings().meta_libros_periodo or None,
         "por_integrante": [],
     }
     if editor["rol"] != "admin":
         return resultado
 
-    por_libro = {
-        doc["_id"]: doc
-        for doc in books.aggregate(
+    por_libro: dict = {}
+    for coll in books_collections():
+        for doc in coll.aggregate(
             [
                 {"$match": {"creado_por": {"$type": "string"}}},
                 {
@@ -52,8 +51,10 @@ def estadisticas(editor: dict = Depends(require_editor)) -> dict:
                     }
                 },
             ]
-        )
-    }
+        ):
+            prev = por_libro.setdefault(doc["_id"], {"libros": 0, "paginas": 0})
+            prev["libros"] += doc["libros"]
+            prev["paginas"] += doc["paginas"]
     por_trabajo = {
         doc["_id"]: doc
         for doc in jobs.aggregate(

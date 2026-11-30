@@ -105,7 +105,7 @@ def test_page_query_recomputes_matches_and_does_not_expose_all_glyphs(monkeypatc
     class Pages:
         def find_one(self, query, projection=None):
             return page if query["ref"] == "x/pagina/1" else None
-    monkeypatch.setattr(books, "pages_collection", lambda: Pages())
+    monkeypatch.setattr(books, "pages_collections", lambda: [Pages()])
     client = TestClient(app)
     first = client.get("/api/v1/ref/x/pagina/1", params={"q": "fe"}).json()
     assert [(m["inicio"], m["fin"]) for m in first["coincidencias"]] == [(0, 2), (10, 12)]
