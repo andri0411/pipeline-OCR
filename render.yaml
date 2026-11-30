@@ -35,5 +35,5 @@ services:
       # una entrada. Cupos al escribir: llena cada BD en orden (libros y/o MB)
       # y salta a la siguiente; la ultima absorbe el excedente.
       - {key: MONGODB_URIS, sync: false}
-      - {key: DB_CAPACIDAD_LIBROS, value: "0"}
+      - {key: DB_CAPACIDAD_LIBROS, value: "450"}
       - {key: DB_CAPACIDAD_MB, value: "450"}
