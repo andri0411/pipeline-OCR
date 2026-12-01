@@ -9,8 +9,11 @@ services:
       - {key: MONGODB_DB, value: biblioteca}
       - {key: MISTRAL_API_KEY, sync: false}
       - {key: MISTRAL_OCR_MODEL, value: mistral-ocr-latest}
-      # OCR provider registry (app/services/ocr.py): tesseract | mistral | glm
-      - {key: OCR_PROVIDER, value: tesseract}
+      # OCR provider registry (app/services/ocr.py): tesseract | mistral | glm | luna
+      - {key: OCR_PROVIDER, value: luna}
+      - {key: LUNA_API_KEY, sync: false}
+      - {key: LUNA_OCR_MODEL, value: gpt-4o-mini}
+      - {key: LUNA_API_BASE_URL, value: "https://api.openai.com/v1"}
       - {key: OCR_LANGS, value: spa+lat}
       - {key: GLM_API_KEY, sync: false}
       - {key: GLM_OCR_MODEL, value: glm-ocr}

@@ -80,6 +80,7 @@ PROVIDERS = {
     "tesseract": _lazy("ocr_tesseract"),
     "mistral": _lazy("ocr_mistral"),
     "glm": _lazy("ocr_glm"),
+    "luna": _lazy("ocr_luna"),
 }
 
 _override: ContextVar[str | None] = ContextVar("ocr_provider_override", default=None)

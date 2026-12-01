@@ -37,12 +37,16 @@ class Settings(BaseSettings):
     db_capacidad_mb: int = 450
     mistral_api_key: str = ""
     mistral_ocr_model: str = "mistral-ocr-latest"
-    ocr_provider: str = "tesseract"  # tesseract | mistral | glm (registry in services/ocr.py)
+    ocr_provider: str = "tesseract"  # tesseract | mistral | glm | luna (registry in services/ocr.py)
     ocr_langs: str = "spa+lat"  # Tesseract languages
     ocr_dpi: int = 300  # PDF page render resolution sent to image-only OCR providers
     glm_api_key: str = ""
     glm_ocr_model: str = "glm-ocr"
     glm_api_base_url: str = "https://api.z.ai/api/paas/v4"
+    # Luna: API OpenAI-compatible (chat/completions con visión).
+    luna_api_key: str = ""
+    luna_ocr_model: str = "gpt-4o-mini"
+    luna_api_base_url: str = "https://api.openai.com/v1"
     opendataloader_enabled: bool = True  # Java layout helper; false => PDFium only (Render free)
     media_root: str = "./_media"
     # Almacenamiento S3-compatible (R2 / SeaweedFS); vacío => backend local MEDIA_ROOT
